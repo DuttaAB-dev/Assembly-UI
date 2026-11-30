@@ -1,32 +1,75 @@
 # ==============================================================================
-# Assembly-UI - Pure x86_64 Linux UI Framework (Wayland + X11)
+# Assembly-UI - Pure Assembly Linux UI Framework (Wayland + X11)
+# Supports: x86_64, aarch64 (ARMv8)
 # ==============================================================================
 VERSION ?= 0.1.0-alpha.1
-PKG_NAME := assembly-ui-v$(VERSION)-linux-x86_64
+
+HOST_ARCH := $(shell uname -m)
+ARCH ?= $(HOST_ARCH)
+ifeq ($(ARCH),arm64)
+  ARCH := aarch64
+endif
+
+PKG_NAME := assembly-ui-v$(VERSION)-linux-$(ARCH)
+
+ifeq ($(ARCH),aarch64)
+  ifneq ($(HOST_ARCH),aarch64)
+    ifeq ($(origin AS),default)
+      AS := aarch64-linux-gnu-as
+    endif
+    ifeq ($(origin LD),default)
+      LD := aarch64-linux-gnu-ld
+    endif
+    ifeq ($(origin AR),default)
+      AR := aarch64-linux-gnu-ar
+    endif
+    STRIP ?= aarch64-linux-gnu-strip
+  endif
+  SRC_DIR := src/aarch64
+  DEMO_SRC := examples/aarch64/demo_app.s
+else
+  SRC_DIR := src
+  DEMO_SRC := examples/demo_app.s
+endif
 
 AS ?= as
 LD ?= ld
+AR ?= ar
+STRIP ?= strip
 
-FW_SRCS := src/ui_core.s src/ui_gfx.s src/ui_wayland.s src/ui_x11.s
-FW_OBJS := $(FW_SRCS:.s=.o)
+BUILD_DIR := build/$(ARCH)
+FW_SRCS := $(SRC_DIR)/ui_core.s $(SRC_DIR)/ui_gfx.s $(SRC_DIR)/ui_wayland.s $(SRC_DIR)/ui_x11.s
+FW_OBJS := $(patsubst $(SRC_DIR)/%.s,$(BUILD_DIR)/%.o,$(FW_SRCS))
+FW_LIB  := $(BUILD_DIR)/libassembly-ui.a
 DEMO_BIN := demo
 
-all: $(DEMO_BIN)
+all: lib $(if $(wildcard $(DEMO_SRC)),$(DEMO_BIN))
 
-src/%.o: src/%.s src/ui_defs.inc
+lib: $(FW_LIB)
+ifeq ($(ARCH),x86_64)
+	cp $(FW_LIB) libassembly-ui.a
+endif
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.s $(SRC_DIR)/ui_defs.inc | $(BUILD_DIR)
 	$(AS) $< -o $@
 
-src/ui_gfx.o: src/ui_gfx.s src/ui_defs.inc assets/font.bin
+$(BUILD_DIR)/ui_gfx.o: $(SRC_DIR)/ui_gfx.s $(SRC_DIR)/ui_defs.inc assets/font.bin | $(BUILD_DIR)
 	$(AS) $< -o $@
 
-examples/demo_app.o: examples/demo_app.s src/ui_defs.inc
+$(FW_LIB): $(FW_OBJS)
+	$(AR) rcs $@ $(FW_OBJS)
+
+$(BUILD_DIR)/demo_app.o: $(DEMO_SRC) $(SRC_DIR)/ui_defs.inc | $(BUILD_DIR)
 	$(AS) $< -o $@
 
-$(DEMO_BIN): $(FW_OBJS) examples/demo_app.o
-	$(LD) $(FW_OBJS) examples/demo_app.o -o $@
-	strip -s -R .comment -R .note $@
+$(DEMO_BIN): $(FW_LIB) $(BUILD_DIR)/demo_app.o
+	$(LD) $(BUILD_DIR)/demo_app.o $(FW_LIB) -o $@
+	$(STRIP) -s -R .comment -R .note $@
 
-release: $(DEMO_BIN)
+release: all
 	mkdir -p dist
 	cp $(DEMO_BIN) dist/assembly-ui-demo
 	tar --exclude='*.o' -czvf dist/$(PKG_NAME).tar.gz src assets examples Makefile README.md LICENSE dist/assembly-ui-demo
@@ -36,7 +79,6 @@ dump: $(DEMO_BIN)
 	./$(DEMO_BIN) --dump demo_preview.ppm
 
 clean:
-	rm -f src/*.o examples/*.o $(DEMO_BIN) *.ppm dist/*.tar.gz dist/assembly-ui-demo dist/SHA256SUMS.txt
-	rmdir dist 2>/dev/null || true
+	rm -rf build src/*.o examples/*.o libassembly-ui.a $(DEMO_BIN) *.ppm dist
 
-.PHONY: all dump release clean
+.PHONY: all lib dump release clean

@@ -3,3 +3,5 @@
 *.png
 demo
 dist/
+libassembly-ui.a
+build/
