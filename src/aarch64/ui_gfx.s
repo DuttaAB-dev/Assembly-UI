@@ -4,7 +4,7 @@
 .include "src/aarch64/ui_defs.inc"
 
 .global gfx_clear, gfx_draw_window_bg, gfx_draw_headerbar, gfx_draw_button
-.global gfx_measure_string
+.global gfx_measure_glyph, gfx_measure_string
 .global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string
 .global draw_clock_icon, draw_close_icon, font_data
 
@@ -62,18 +62,60 @@ gfx_draw_window_bg:
     ret
 
 // ------------------------------------------------------------------------------
+// gfx_measure_glyph(w0=glyph_id, w1=scale) -> w0=advance_px
+// ------------------------------------------------------------------------------
+gfx_measure_glyph:
+    sub  w0, w0, #32
+    cmp  w0, #104
+    b.hi .gmg_zero
+    mov  w2, #0
+    cmp  w1, #2
+    b.ne 1f
+    mov  w2, #128
+    b    2f
+1:  cmp  w1, #3
+    b.ne 2f
+    mov  w2, #256
+2:  add  w2, w2, w0
+    adrp x3, font_data
+    add  x3, x3, :lo12:font_data
+    ldrb w0, [x3, w2, uxtw]
+    ret
+.gmg_zero:
+    mov  w0, #0
+    ret
+
+// ------------------------------------------------------------------------------
 // gfx_measure_string(x0=str, w1=scale) -> w0=pixel_width
 // ------------------------------------------------------------------------------
 gfx_measure_string:
-    stp  x29, x30, [sp, #-32]!
-    mov  x29, sp
-    str  x19, [sp, #16]
-    mov  w19, w1
-    bl   ui_strlen
-    lsl  w0, w0, #3
-    mul  w0, w0, w19
-    ldr  x19, [sp, #16]
-    ldp  x29, x30, [sp], #32
+    cbz  x0, .gms_zero
+    mov  w2, #0
+    cmp  w1, #2
+    b.ne 1f
+    mov  w2, #128
+    b    2f
+1:  cmp  w1, #3
+    b.ne 2f
+    mov  w2, #256
+2:  adrp x3, font_data
+    add  x3, x3, :lo12:font_data
+    add  x3, x3, w2, uxtw
+    mov  w4, #0
+.gms_loop:
+    ldrb w5, [x0], #1
+    cbz  w5, .gms_done
+    sub  w5, w5, #32
+    cmp  w5, #104
+    b.hi .gms_loop
+    ldrb w6, [x3, w5, uxtw]
+    add  w4, w4, w6
+    b    .gms_loop
+.gms_done:
+    mov  w0, w4
+    ret
+.gms_zero:
+    mov  w0, #0
     ret
 
 // ------------------------------------------------------------------------------
@@ -522,17 +564,44 @@ draw_glyph:
     mov  w19, w0                             // x
     mov  w20, w1                             // y
     mov  w21, w3                             // color
-    mov  w22, w4                             // scale
 
     sub  w2, w2, #32
-    cmp  w2, #105
+    cmp  w2, #104
     b.hi .dg_ret
+    uxtw x2, w2
 
     adrp x23, font_data
     add  x23, x23, :lo12:font_data
-    uxtw x2, w2
-    add  x23, x23, x2, lsl #9
 
+    cmp  w4, #2
+    b.eq .dg_init_s2
+    cmp  w4, #3
+    b.eq .dg_init_s3
+
+    // Scale 1: 16x16 at font_data + 384 + (idx * 256)
+    mov  w22, #16
+    add  x23, x23, #384
+    add  x23, x23, x2, lsl #8
+    b    .dg_load_fb
+
+.dg_init_s2:
+    // Scale 2: 32x32 at font_data + 27264 + (idx * 1024)
+    mov  w22, #32
+    ldr  x5, =27264
+    add  x23, x23, x5
+    add  x23, x23, x2, lsl #10
+    b    .dg_load_fb
+
+.dg_init_s3:
+    // Scale 3: 48x48 at font_data + 134784 + (idx * 2304)
+    mov  w22, #48
+    ldr  x5, =134784
+    add  x23, x23, x5
+    mov  x6, #2304
+    mul  x2, x2, x6
+    add  x23, x23, x2
+
+.dg_load_fb:
     adrp x24, win_w
     ldr  w24, [x24, :lo12:win_w]
     adrp x25, win_h
@@ -540,19 +609,13 @@ draw_glyph:
     adrp x26, fb_ptr
     ldr  x26, [x26, :lo12:fb_ptr]
 
-    cmp  w22, #2
-    b.eq .dg_scale2
-    cmp  w22, #3
-    b.eq .dg_scale3
-
-    // Scale 1 (8x16 via 2x2 box filter)
-    mov  w6, #0                              // row
-.dg_s1_row:
-    cmp  w6, #16
+    mov  w6, #0                              // row = 0
+.dg_row_loop:
+    cmp  w6, w22
     b.ge .dg_ret
     add  w7, w20, w6
-    cmp  w7, w25; b.ge .dg_s1_row_next
-    cmp  w7, #0;  b.lt .dg_s1_row_next
+    cmp  w7, w25; b.ge .dg_row_next
+    cmp  w7, #0;  b.lt .dg_row_next
 
     sxtw x8, w7
     sxtw x9, w24
@@ -561,146 +624,36 @@ draw_glyph:
     add  x8, x8, x9
     add  x8, x26, x8, lsl #2
 
-    mov  w9, #0                              // col
-.dg_s1_col:
-    cmp  w9, #8
-    b.ge .dg_s1_row_next
+    mov  w9, #0                              // col = 0
+.dg_col_loop:
+    cmp  w9, w22
+    b.ge .dg_row_next
     add  w10, w19, w9
-    cmp  w10, w24; b.ge .dg_s1_col_next
-    cmp  w10, #0;  b.lt .dg_s1_col_next
+    cmp  w10, w24; b.ge .dg_col_next
+    cmp  w10, #0;  b.lt .dg_col_next
 
-    lsl  w10, w6, #5
-    add  w10, w10, w9, lsl #1
-    add  x11, x23, w10, uxtw
-    ldrb w12, [x11]
-    ldrb w13, [x11, #1];  add w12, w12, w13
-    ldrb w13, [x11, #16]; add w12, w12, w13
-    ldrb w13, [x11, #17]; add w12, w12, w13
-    add  w12, w12, #2
-    lsr  w12, w12, #2
-
-    cbz  w12, .dg_s1_col_next
+    ldrb w12, [x23, w9, uxtw]
+    cbz  w12, .dg_col_next
     cmp  w12, #255
-    b.eq .dg_s1_solid
-
-    ldr  w0, [x8]
-    mov  w1, w21
-    mov  w2, w12
-    // Save w6, x8, w9 across blend_pixel (note blend_pixel only clobbers w0-w5!)
-    bl   blend_pixel
-    str  w0, [x8]
-    b    .dg_s1_col_next
-.dg_s1_solid:
-    str  w21, [x8]
-.dg_s1_col_next:
-    add  x8, x8, #4
-    add  w9, w9, #1
-    b    .dg_s1_col
-.dg_s1_row_next:
-    add  w6, w6, #1
-    b    .dg_s1_row
-
-    // Scale 2 (16x32 direct)
-.dg_scale2:
-    mov  w6, #0
-.dg_s2_row:
-    cmp  w6, #32
-    b.ge .dg_ret
-    add  w7, w20, w6
-    cmp  w7, w25; b.ge .dg_s2_row_next
-    cmp  w7, #0;  b.lt .dg_s2_row_next
-
-    sxtw x8, w7
-    sxtw x9, w24
-    mul  x8, x8, x9
-    sxtw x9, w19
-    add  x8, x8, x9
-    add  x8, x26, x8, lsl #2
-
-    mov  w9, #0
-.dg_s2_col:
-    cmp  w9, #16
-    b.ge .dg_s2_row_next
-    add  w10, w19, w9
-    cmp  w10, w24; b.ge .dg_s2_col_next
-    cmp  w10, #0;  b.lt .dg_s2_col_next
-
-    lsl  w10, w6, #4
-    add  w10, w10, w9
-    ldrb w12, [x23, w10, uxtw]
-    cbz  w12, .dg_s2_col_next
-    cmp  w12, #255
-    b.eq .dg_s2_solid
+    b.eq .dg_solid
 
     ldr  w0, [x8]
     mov  w1, w21
     mov  w2, w12
     bl   blend_pixel
     str  w0, [x8]
-    b    .dg_s2_col_next
-.dg_s2_solid:
+    b    .dg_col_next
+.dg_solid:
     str  w21, [x8]
-.dg_s2_col_next:
+.dg_col_next:
     add  x8, x8, #4
     add  w9, w9, #1
-    b    .dg_s2_col
-.dg_s2_row_next:
+    b    .dg_col_loop
+
+.dg_row_next:
+    add  x23, x23, w22, uxtw
     add  w6, w6, #1
-    b    .dg_s2_row
-
-    // Scale 3 (24x48)
-.dg_scale3:
-    mov  w6, #0
-    mov  w14, #3
-.dg_s3_row:
-    cmp  w6, #48
-    b.ge .dg_ret
-    add  w7, w20, w6
-    cmp  w7, w25; b.ge .dg_s3_row_next
-    cmp  w7, #0;  b.lt .dg_s3_row_next
-
-    sxtw x8, w7
-    sxtw x9, w24
-    mul  x8, x8, x9
-    sxtw x9, w19
-    add  x8, x8, x9
-    add  x8, x26, x8, lsl #2
-
-    lsl  w15, w6, #1
-    udiv w15, w15, w14
-    lsl  w15, w15, #4                        // src_row * 16
-
-    mov  w9, #0
-.dg_s3_col:
-    cmp  w9, #24
-    b.ge .dg_s3_row_next
-    add  w10, w19, w9
-    cmp  w10, w24; b.ge .dg_s3_col_next
-    cmp  w10, #0;  b.lt .dg_s3_col_next
-
-    lsl  w11, w9, #1
-    udiv w11, w11, w14
-    add  w11, w15, w11
-    ldrb w12, [x23, w11, uxtw]
-    cbz  w12, .dg_s3_col_next
-    cmp  w12, #255
-    b.eq .dg_s3_solid
-
-    ldr  w0, [x8]
-    mov  w1, w21
-    mov  w2, w12
-    bl   blend_pixel
-    str  w0, [x8]
-    b    .dg_s3_col_next
-.dg_s3_solid:
-    str  w21, [x8]
-.dg_s3_col_next:
-    add  x8, x8, #4
-    add  w9, w9, #1
-    b    .dg_s3_col
-.dg_s3_row_next:
-    add  w6, w6, #1
-    b    .dg_s3_row
+    b    .dg_row_loop
 
 .dg_ret:
     ldp  x25, x26, [sp, #64]
@@ -720,6 +673,7 @@ draw_string:
     stp  x21, x22, [sp, #32]
     str  x23, [sp, #48]
 
+    cbz  x2, .ds_done
     mov  w19, w0
     mov  w20, w1
     mov  x21, x2
@@ -727,14 +681,18 @@ draw_string:
     mov  w23, w4
 
 .ds_loop:
-    ldrb w2, [x21], #1
+    ldrb w2, [x21]
     cbz  w2, .ds_done
     mov  w0, w19
     mov  w1, w20
     mov  w3, w22
     mov  w4, w23
     bl   draw_glyph
-    add  w19, w19, w23, lsl #3
+
+    ldrb w0, [x21], #1
+    mov  w1, w23
+    bl   gfx_measure_glyph
+    add  w19, w19, w0
     b    .ds_loop
 
 .ds_done:

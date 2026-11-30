@@ -4,7 +4,7 @@
 .include "src/ui_defs.inc"
 
 .global gfx_clear, gfx_draw_window_bg, gfx_draw_headerbar, gfx_draw_button
-.global gfx_measure_string
+.global gfx_measure_glyph, gfx_measure_string
 .global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string
 .global draw_clock_icon, draw_close_icon, font_data
 
@@ -60,15 +60,60 @@ gfx_draw_window_bg:
     ret
 
 # ------------------------------------------------------------------------------
+# gfx_measure_glyph:
+# Returns advance width in pixels for glyph_id %edi at scale %esi in %eax.
+# ------------------------------------------------------------------------------
+gfx_measure_glyph:
+    sub $32, %edi
+    cmp $104, %edi
+    ja .gmg_zero
+    xor %edx, %edx
+    cmp $2, %esi
+    jne 1f
+    mov $128, %edx
+    jmp 2f
+1:  cmp $3, %esi
+    jne 2f
+    mov $256, %edx
+2:  add %edi, %edx
+    lea font_data(%rip), %rax
+    movzbl (%rax, %rdx), %eax
+    ret
+.gmg_zero:
+    xor %eax, %eax
+    ret
+
+# ------------------------------------------------------------------------------
 # gfx_measure_string:
 # Returns pixel width of null-terminated string %rdi at scale %esi in %eax.
 # ------------------------------------------------------------------------------
 gfx_measure_string:
-    push %rsi
-    call ui_strlen
-    pop %rsi
-    imul $8, %eax
-    imul %esi, %eax
+    xor %r8d, %r8d
+    cmp $2, %esi
+    jne 1f
+    mov $128, %r8d
+    jmp 2f
+1:  cmp $3, %esi
+    jne 2f
+    mov $256, %r8d
+2:  lea font_data(%rip), %rcx
+    add %r8, %rcx
+    xor %eax, %eax
+    test %rdi, %rdi
+    jz .gms_done
+.gms_loop:
+    movzbl (%rdi), %edx
+    test %dl, %dl
+    jz .gms_done
+    sub $32, %edx
+    cmp $104, %edx
+    ja .gms_next
+    movzbl (%rcx, %rdx), %edx
+    add %edx, %eax
+.gms_next:
+    inc %rdi
+    jmp .gms_loop
+.gms_done:
     ret
 
 # ------------------------------------------------------------------------------
@@ -573,6 +618,7 @@ draw_squircle:
 
 # ------------------------------------------------------------------------------
 # draw_glyph:
+# Draws an 8-bit antialiased glyph from the multi-scale font atlas.
 # Inputs: %edi=x, %esi=y, %edx=glyph_id, %r8d=color, %r9d=scale (1, 2, or 3)
 # ------------------------------------------------------------------------------
 draw_glyph:
@@ -585,217 +631,82 @@ draw_glyph:
     mov %r15, -32(%rbp)
     mov %rbx, -40(%rbp)
 
-    mov %edi, %r12d
-    mov %esi, %r13d
-    mov %r8d, -48(%rbp)
-    mov %r9d, -56(%rbp)
+    mov %edi, %r12d                      # x
+    mov %esi, %r13d                      # y
+    mov %r8d, -48(%rbp)                  # color
 
     sub $32, %edx
-    cmp $105, %edx
+    cmp $104, %edx
     ja .dg_ret
+    mov %edx, %edx                       # zero-extend glyph index
 
-    shl $9, %rdx
-    lea font_data(%rip), %r14
-    add %rdx, %r14
+    lea font_data(%rip), %r15
+    cmp $2, %r9d
+    je .dg_init_s2
+    cmp $3, %r9d
+    je .dg_init_s3
 
-    cmpl $2, -56(%rbp)
-    je .dg_scale2
-    cmpl $3, -56(%rbp)
-    je .dg_scale3
+    # Scale 1: 16x16 bitmap at font_data + 384 + (idx * 256)
+    mov $16, %ebx
+    shl $8, %rdx
+    add $384, %r15
+    add %rdx, %r15
+    jmp .dg_row_init
 
-    movl $0, -80(%rbp)
-.dg_s1_row_loop:
+.dg_init_s2:
+    # Scale 2: 32x32 bitmap at font_data + 27264 + (idx * 1024)
+    mov $32, %ebx
+    shl $10, %rdx
+    add $27264, %r15
+    add %rdx, %r15
+    jmp .dg_row_init
+
+.dg_init_s3:
+    # Scale 3: 48x48 bitmap at font_data + 134784 + (idx * 2304)
+    mov $48, %ebx
+    imul $2304, %rdx, %rdx
+    add $134784, %r15
+    add %rdx, %r15
+
+.dg_row_init:
+    movl $0, -80(%rbp)                   # row = 0
+.dg_row_loop:
     mov -80(%rbp), %eax
-    cmp $16, %eax
+    cmp %ebx, %eax
     jge .dg_ret
 
     mov %r13d, %edx
     add %eax, %edx
     cmp win_h(%rip), %edx
-    jge .dg_s1_row_next
+    jge .dg_row_next
     test %edx, %edx
-    jl .dg_s1_row_next
+    jl .dg_row_next
 
     imul win_w(%rip), %edx
     add %r12d, %edx
+    movslq %edx, %rdx
     shl $2, %rdx
     add fb_ptr(%rip), %rdx
     mov %rdx, -72(%rbp)
 
-    movl $0, -64(%rbp)
-.dg_s1_col_loop:
-    mov -64(%rbp), %eax
-    cmp $8, %eax
-    jge .dg_s1_row_next
-
-    mov %r12d, %edx
-    add %eax, %edx
-    cmp win_w(%rip), %edx
-    jge .dg_s1_col_next
-    test %edx, %edx
-    jl .dg_s1_col_next
-
-    mov -80(%rbp), %ecx
-    shl $5, %ecx
-    mov -64(%rbp), %edx
-    shl $1, %edx
-    add %edx, %ecx
-
-    movzbl (%r14, %rcx), %eax
-    movzbl 1(%r14, %rcx), %edx; add %edx, %eax
-    movzbl 16(%r14, %rcx), %edx; add %edx, %eax
-    movzbl 17(%r14, %rcx), %edx; add %edx, %eax
-    add $2, %eax
-    shr $2, %eax
-
-    test %eax, %eax
-    jz .dg_s1_col_next
-    cmp $255, %eax
-    je .dg_s1_solid
-
-    mov -72(%rbp), %rdx
-    mov (%rdx), %edi
-    mov -48(%rbp), %esi
-    mov %eax, %edx
-    call blend_pixel
-    mov -72(%rbp), %rdx
-    mov %eax, (%rdx)
-    jmp .dg_s1_col_next
-
-.dg_s1_solid:
-    mov -48(%rbp), %eax
-    mov -72(%rbp), %rdx
-    mov %eax, (%rdx)
-
-.dg_s1_col_next:
-    addq $4, -72(%rbp)
-    incl -64(%rbp)
-    jmp .dg_s1_col_loop
-
-.dg_s1_row_next:
-    incl -80(%rbp)
-    jmp .dg_s1_row_loop
-
-.dg_scale2:
-    movl $0, -80(%rbp)
-.dg_s2_row_loop:
-    mov -80(%rbp), %eax
-    cmp $32, %eax
-    jge .dg_ret
-
-    mov %r13d, %edx
-    add %eax, %edx
-    cmp win_h(%rip), %edx
-    jge .dg_s2_row_next
-    test %edx, %edx
-    jl .dg_s2_row_next
-
-    imul win_w(%rip), %edx
-    add %r12d, %edx
-    shl $2, %rdx
-    add fb_ptr(%rip), %rdx
-    mov %rdx, -72(%rbp)
-
-    movl $0, -64(%rbp)
-.dg_s2_col_loop:
-    mov -64(%rbp), %eax
-    cmp $16, %eax
-    jge .dg_s2_row_next
-
-    mov %r12d, %edx
-    add %eax, %edx
-    cmp win_w(%rip), %edx
-    jge .dg_s2_col_next
-    test %edx, %edx
-    jl .dg_s2_col_next
-
-    mov -80(%rbp), %ecx
-    shl $4, %ecx
-    add -64(%rbp), %ecx
-    movzbq (%r14, %rcx), %rax
-
-    test %eax, %eax
-    jz .dg_s2_col_next
-    cmp $255, %eax
-    je .dg_s2_solid
-
-    mov -72(%rbp), %rdx
-    mov (%rdx), %edi
-    mov -48(%rbp), %esi
-    mov %eax, %edx
-    call blend_pixel
-    mov -72(%rbp), %rdx
-    mov %eax, (%rdx)
-    jmp .dg_s2_col_next
-
-.dg_s2_solid:
-    mov -48(%rbp), %eax
-    mov -72(%rbp), %rdx
-    mov %eax, (%rdx)
-
-.dg_s2_col_next:
-    addq $4, -72(%rbp)
-    incl -64(%rbp)
-    jmp .dg_s2_col_loop
-
-.dg_s2_row_next:
-    incl -80(%rbp)
-    jmp .dg_s2_row_loop
-
-.dg_scale3:
-    movl $0, -80(%rbp)
-.dg_s3_row_loop:
-    mov -80(%rbp), %eax
-    cmp $48, %eax
-    jge .dg_ret
-
-    mov %r13d, %edx
-    add %eax, %edx
-    cmp win_h(%rip), %edx
-    jge .dg_s3_row_next
-    test %edx, %edx
-    jl .dg_s3_row_next
-
-    imul win_w(%rip), %edx
-    add %r12d, %edx
-    shl $2, %rdx
-    add fb_ptr(%rip), %rdx
-    mov %rdx, -72(%rbp)
-
-    movl $0, -64(%rbp)
-.dg_s3_col_loop:
-    mov -64(%rbp), %eax
-    cmp $24, %eax
-    jge .dg_s3_row_next
-
-    mov %r12d, %edx
-    add %eax, %edx
-    cmp win_w(%rip), %edx
-    jge .dg_s3_col_next
-    test %edx, %edx
-    jl .dg_s3_col_next
-
-    mov -80(%rbp), %eax
-    shl $1, %eax
-    xor %edx, %edx
-    mov $3, %ecx
-    div %ecx
-    shl $4, %eax
-
+    movl $0, -64(%rbp)                   # col = 0
+.dg_col_loop:
     mov -64(%rbp), %ecx
-    shl $1, %ecx
-    mov %eax, -44(%rbp)
-    mov %ecx, %eax
-    xor %edx, %edx
-    mov $3, %ecx
-    div %ecx
-    add -44(%rbp), %eax
+    cmp %ebx, %ecx
+    jge .dg_row_next
 
-    movzbq (%r14, %rax), %rax
+    mov %r12d, %edx
+    add %ecx, %edx
+    cmp win_w(%rip), %edx
+    jge .dg_col_next
+    test %edx, %edx
+    jl .dg_col_next
+
+    movzbl (%r15, %rcx), %eax
     test %eax, %eax
-    jz .dg_s3_col_next
+    jz .dg_col_next
     cmp $255, %eax
-    je .dg_s3_solid
+    je .dg_solid
 
     mov -72(%rbp), %rdx
     mov (%rdx), %edi
@@ -804,21 +715,22 @@ draw_glyph:
     call blend_pixel
     mov -72(%rbp), %rdx
     mov %eax, (%rdx)
-    jmp .dg_s3_col_next
+    jmp .dg_col_next
 
-.dg_s3_solid:
+.dg_solid:
     mov -48(%rbp), %eax
     mov -72(%rbp), %rdx
     mov %eax, (%rdx)
 
-.dg_s3_col_next:
+.dg_col_next:
     addq $4, -72(%rbp)
     incl -64(%rbp)
-    jmp .dg_s3_col_loop
+    jmp .dg_col_loop
 
-.dg_s3_row_next:
+.dg_row_next:
+    add %rbx, %r15                       # next source row
     incl -80(%rbp)
-    jmp .dg_s3_row_loop
+    jmp .dg_row_loop
 
 .dg_ret:
     mov -8(%rbp), %r12
@@ -842,6 +754,9 @@ draw_string:
     push %r15
     push %rbx
 
+    test %rdx, %rdx
+    jz .ds_done
+
     mov %edi, %r12d
     mov %esi, %r13d
     mov %rdx, %r14
@@ -849,7 +764,7 @@ draw_string:
     mov %r9d, %r15d
 
 .ds_loop:
-    movzbq (%r14), %rdx
+    movzbl (%r14), %edx
     test %dl, %dl
     jz .ds_done
 
@@ -859,8 +774,9 @@ draw_string:
     mov %r15d, %r9d
     call draw_glyph
 
-    mov $8, %eax
-    imul %r15d, %eax
+    movzbl (%r14), %edi
+    mov %r15d, %esi
+    call gfx_measure_glyph
     add %eax, %r12d
     inc %r14
     jmp .ds_loop
