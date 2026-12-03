@@ -13,9 +13,9 @@ A standalone, zero-dependency **x86_64 Linux UI framework** written entirely in 
 ```text
 assembly-ui/
 ├── assets/
-│   └── font.bin          # Embedded 105-glyph 16x32 antialiased coverage bitmap
+│   └── font.bin          # Embedded 105-glyph multi-scale (16/32/48px) antialiased atlas
 ├── examples/
-│   └── demo_app.s        # Interactive demo application
+│   └── demo_app.s        # Interactive component gallery demo with sample code drawer
 ├── src/
 │   ├── ui_defs.inc       # Shared syscalls, palette, and ui_app_desc offsets
 │   ├── ui_core.s         # Entry runtime, CLI flags, event loop, hit-testing
