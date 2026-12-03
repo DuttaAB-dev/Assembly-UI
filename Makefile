@@ -2,7 +2,7 @@
 # Assembly-UI - Pure Assembly Linux UI Framework (Wayland + X11)
 # Supports: x86_64, aarch64 (ARMv8)
 # ==============================================================================
-VERSION ?= 0.1.0-alpha.1
+VERSION ?= 0.2.0-alpha.1
 
 HOST_ARCH := $(shell uname -m)
 ARCH ?= $(HOST_ARCH)
