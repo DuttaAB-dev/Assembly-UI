@@ -7,7 +7,7 @@ A standalone, zero-dependency **x86_64 / aarch64 UI framework** written in GNU a
 - **Dual Linux Display Backends**: native Wayland (`wl_compositor`, `wl_shm` via `memfd_create` + `SCM_RIGHTS`, `xdg_wm_base`/`xdg_toplevel`, `wl_seat`, `wp_cursor_shape_manager_v1`) with automatic X11 fallback (`MIT-MAGIC-COOKIE-1`, `PutImage`, `SHAPE`, `_MOTIF_WM_HINTS`, `_NET_WM_MOVERESIZE`, glyph cursors) and `--x11` flag.
 - **Resizable CSD Windows**: Libadwaita-inspired frameless client-side decorations, 16px rounded corners (ARGB8888 alpha masking on Wayland, ShapeRectangles on X11), interactive titlebar dragging, and edge/corner resize gestures with dynamic resize cursors.
 - **Software 2D Rasterizer & Dual Typography**: `draw_rect`, fixed-point `blend_pixel`, 2x2 SSAA `draw_squircle`, proportional (`draw_string` / `font.bin`) + JetBrains-Mono-inspired monospace (`draw_string_mono` / `font_mono.bin`, linked on demand via `ui_font_mono.o`), and CSD `gfx_draw_headerbar`.
-- **Reusable Modular Widgets** (`src/x86_64/widgets/*.s` + `src/include/ui_widgets.inc`): standalone object files inside `libassembly-ui.a` so projects only link the widgets they call (`ui_button.s`, `ui_textbox.s`, `ui_banner.s`, `ui_scrollbar.s`, `ui_toggle.s`, `ui_slider.s`, `ui_popover.s`).
+- **Reusable Modular Widgets** (`src/<arch>/widgets/*.s` + `src/include/ui_widgets.inc`): standalone object files inside `libassembly-ui.a` so projects only link the widgets they call (`ui_button.s`, `ui_textbox.s`, `ui_banner.s`, `ui_scrollbar.s`, `ui_toggle.s`, `ui_slider.s`, `ui_popover.s`).
 - **Headless Frame Dumping**: built-in `--dump <file.ppm> [w] [h]` flag for CI verification.
 
 For an interactive showcase of every widget and primitive, see [`Assembly-UI-Gallery`](https://github.com/DuttaAB-dev/Assembly-UI-Gallery).
@@ -54,7 +54,7 @@ assembly-ui/
 │       ├── gfx/
 │       │   ├── ui_gfx.s          # ARMv8 2D rasterizer, proportional typography, window/headerbar
 │       │   └── ui_font_mono.s    # On-demand monospace font atlas & draw_string_mono
-│       ├── widgets/              # Future ARMv8 modular widgets
+│       ├── widgets/              # Modular ARMv8 widgets (feature parity with x86_64)
 │       ├── linux/                # Linux ARMv8 backend
 │       │   ├── linux_defs.inc    # Linux AArch64 syscall numbers
 │       │   ├── ui_linux.s        # Linux entrypoint (ui_run), CLI, mmap, event loop
