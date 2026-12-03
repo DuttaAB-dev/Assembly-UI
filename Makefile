@@ -3,7 +3,7 @@
 # Supports: x86_64, aarch64 (ARMv8)
 # OS Targets: linux (windows, macos, android, ios placeholders)
 # ==============================================================================
-VERSION ?= 0.2.0-alpha.1
+VERSION ?= 0.3.0-alpha.1
 
 HOST_ARCH := $(shell uname -m)
 ARCH ?= $(HOST_ARCH)
