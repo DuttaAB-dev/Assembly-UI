@@ -2,7 +2,8 @@
 # assembly-ui: Direct Wayland Wire Protocol Driver (src/ui_wayland.s)
 # Zero libwayland-client, direct Linux syscalls & SCM_RIGHTS memfd SHM
 # ==============================================================================
-.include "src/ui_defs.inc"
+.include "src/include/ui_defs.inc"
+.include "src/x86_64/linux/linux_defs.inc"
 
 .global wl_try_connect, wl_init, wl_recv_and_dispatch, wl_blit_fb
 .global wl_set_cursor_kind, wl_start_drag, wl_start_resize

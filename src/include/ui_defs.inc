@@ -1,9 +1,9 @@
-# ==============================================================================
-# assembly-ui: Shared Constants & Struct Offsets (src/ui_defs.inc)
-# Pure x86_64 GNU Assembly (zero libc, direct Linux syscalls)
-# ==============================================================================
+/* ==============================================================================
+ * assembly-ui: Shared Constants & Struct Offsets (src/include/ui_defs.inc)
+ * Architecture- and OS-independent definitions (x86_64 & AArch64 compatible)
+ * ============================================================================== */
 
-# Window & Framebuffer Geometry Defaults
+/* Window & Framebuffer Geometry Defaults */
 .equ UI_MAX_WIN_W,    3840
 .equ UI_MAX_WIN_H,    2160
 .equ UI_MAX_FB_SIZE,  UI_MAX_WIN_W * UI_MAX_WIN_H * 4
@@ -12,22 +12,7 @@
 .equ UI_DEF_MIN_W,    320
 .equ UI_DEF_MIN_H,    320
 
-# Linux x86_64 Syscall Numbers
-.equ SYS_READ,         0
-.equ SYS_WRITE,        1
-.equ SYS_OPEN,         2
-.equ SYS_CLOSE,        3
-.equ SYS_POLL,         7
-.equ SYS_MMAP,         9
-.equ SYS_SOCKET,       41
-.equ SYS_CONNECT,      42
-.equ SYS_SENDMSG,      46
-.equ SYS_RECVMSG,      47
-.equ SYS_EXIT,         60
-.equ SYS_FTRUNCATE,    77
-.equ SYS_MEMFD_CREATE, 319
-
-# ui_app_desc struct offsets
+/* ui_app_desc struct offsets */
 .equ APP_DESC_TITLE,      0
 .equ APP_DESC_APP_ID,     8
 .equ APP_DESC_INIT_W,     16
@@ -44,7 +29,7 @@
 .equ APP_DESC_ON_KEY,     80
 .equ APP_DESC_ON_RESIZE,  88
 
-# Libadwaita Dark Theme Palette (0x00RRGGBB)
+/* Libadwaita Dark Theme Palette (0x00RRGGBB) */
 .equ COL_BG,           0x242424
 .equ COL_HEADER,       0x242424
 .equ COL_SEP,          0x303030
@@ -68,7 +53,7 @@
 .equ COL_POPOVER_BRD,  0x444444
 .equ COL_POPOVER_HOV,  0x383838
 
-# Headerbar hit-test return codes
+/* Headerbar hit-test return codes */
 .equ HB_HIT_NONE,      0
 .equ HB_HIT_MENU,      1
 .equ HB_HIT_CLOSE,     2

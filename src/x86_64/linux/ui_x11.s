@@ -2,7 +2,8 @@
 # assembly-ui: Direct X11 Wire Protocol Driver (src/ui_x11.s)
 # Zero Xlib/XCB, direct binary X11 over AF_UNIX + SHAPE + EWMH + CSD
 # ==============================================================================
-.include "src/ui_defs.inc"
+.include "src/include/ui_defs.inc"
+.include "src/x86_64/linux/linux_defs.inc"
 
 .global x11_load_cookie, x11_handshake, x11_init_window, x11_set_window_shape
 .global x11_blit_fb, x11_start_drag, x11_start_resize, x11_set_cursor

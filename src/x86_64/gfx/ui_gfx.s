@@ -1,11 +1,11 @@
 # ==============================================================================
 # assembly-ui: Pure x86_64 2D Rasterizer, Typography & Widgets (src/ui_gfx.s)
 # ==============================================================================
-.include "src/ui_defs.inc"
+.include "src/include/ui_defs.inc"
 
 .global gfx_clear, gfx_draw_window_bg, gfx_draw_headerbar, gfx_draw_button
-.global gfx_measure_glyph, gfx_measure_string
-.global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string
+.global gfx_measure_glyph, gfx_measure_string, gfx_measure_glyph_atlas, gfx_measure_string_atlas
+.global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string, draw_glyph_atlas, draw_string_atlas
 .global draw_clock_icon, draw_close_icon, font_data
 
 .extern win_w, win_h, fb_ptr, ui_strlen
@@ -64,20 +64,21 @@ gfx_draw_window_bg:
 # Returns advance width in pixels for glyph_id %edi at scale %esi in %eax.
 # ------------------------------------------------------------------------------
 gfx_measure_glyph:
+    lea font_data(%rip), %rdx
+gfx_measure_glyph_atlas:
     sub $32, %edi
     cmp $104, %edi
     ja .gmg_zero
-    xor %edx, %edx
+    xor %ecx, %ecx
     cmp $2, %esi
     jne 1f
-    mov $128, %edx
+    mov $128, %ecx
     jmp 2f
 1:  cmp $3, %esi
     jne 2f
-    mov $256, %edx
-2:  add %edi, %edx
-    lea font_data(%rip), %rax
-    movzbl (%rax, %rdx), %eax
+    mov $256, %ecx
+2:  add %edi, %ecx
+    movzbl (%rdx, %rcx), %eax
     ret
 .gmg_zero:
     xor %eax, %eax
@@ -88,6 +89,8 @@ gfx_measure_glyph:
 # Returns pixel width of null-terminated string %rdi at scale %esi in %eax.
 # ------------------------------------------------------------------------------
 gfx_measure_string:
+    lea font_data(%rip), %rdx
+gfx_measure_string_atlas:
     xor %r8d, %r8d
     cmp $2, %esi
     jne 1f
@@ -96,7 +99,7 @@ gfx_measure_string:
 1:  cmp $3, %esi
     jne 2f
     mov $256, %r8d
-2:  lea font_data(%rip), %rcx
+2:  mov %rdx, %rcx
     add %r8, %rcx
     xor %eax, %eax
     test %rdi, %rdi
@@ -622,6 +625,8 @@ draw_squircle:
 # Inputs: %edi=x, %esi=y, %edx=glyph_id, %r8d=color, %r9d=scale (1, 2, or 3)
 # ------------------------------------------------------------------------------
 draw_glyph:
+    lea font_data(%rip), %r10
+draw_glyph_atlas:
     push %rbp
     mov %rsp, %rbp
     sub $80, %rsp
@@ -640,7 +645,7 @@ draw_glyph:
     ja .dg_ret
     mov %edx, %edx                       # zero-extend glyph index
 
-    lea font_data(%rip), %r15
+    mov %r10, %r15
     cmp $2, %r9d
     je .dg_init_s2
     cmp $3, %r9d
@@ -746,6 +751,8 @@ draw_glyph:
 # Inputs: %edi=x, %esi=y, %rdx=string_ptr, %r8d=color, %r9d=scale
 # ------------------------------------------------------------------------------
 draw_string:
+    lea font_data(%rip), %r10
+draw_string_atlas:
     push %rbp
     mov %rsp, %rbp
     push %r12
@@ -753,6 +760,8 @@ draw_string:
     push %r14
     push %r15
     push %rbx
+    sub $16, %rsp
+    mov %r10, (%rsp)
 
     test %rdx, %rdx
     jz .ds_done
@@ -772,16 +781,19 @@ draw_string:
     mov %r13d, %esi
     mov %ebx, %r8d
     mov %r15d, %r9d
-    call draw_glyph
+    mov (%rsp), %r10
+    call draw_glyph_atlas
 
     movzbl (%r14), %edi
     mov %r15d, %esi
-    call gfx_measure_glyph
+    mov (%rsp), %rdx
+    call gfx_measure_glyph_atlas
     add %eax, %r12d
     inc %r14
     jmp .ds_loop
 
 .ds_done:
+    add $16, %rsp
     pop %rbx
     pop %r15
     pop %r14

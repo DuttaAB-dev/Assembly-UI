@@ -21,7 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y binutils make tar gzip
 
-      - name: Build Demo & Package Release
+      - name: Build Library & Package Release
         run: |
           VERSION="${GITHUB_REF_NAME#v}" make release
 
@@ -33,7 +33,7 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
           files: |
-            dist/assembly-ui-demo
+            dist/libassembly-ui-x86_64.a
             dist/assembly-ui-${{ github.ref_name }}-linux-x86_64.tar.gz
             dist/SHA256SUMS.txt
           generate_release_notes: true

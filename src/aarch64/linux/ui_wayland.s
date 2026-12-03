@@ -2,7 +2,8 @@
 // assembly-ui: Direct Wayland Wire Protocol Driver (src/aarch64/ui_wayland.s)
 // Pure ARMv8 (AArch64) GNU Assembly (zero libwayland-client, direct syscalls)
 // ==============================================================================
-.include "src/aarch64/ui_defs.inc"
+.include "src/include/ui_defs.inc"
+.include "src/aarch64/linux/linux_defs.inc"
 
 .global wl_try_connect, wl_init, wl_recv_and_dispatch, wl_blit_fb
 .global wl_set_cursor_kind, wl_start_drag, wl_start_resize

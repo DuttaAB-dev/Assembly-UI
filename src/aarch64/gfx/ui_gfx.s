@@ -1,11 +1,11 @@
 // ==============================================================================
 // assembly-ui: Pure ARMv8 2D Rasterizer, Typography & Widgets (src/aarch64/ui_gfx.s)
 // ==============================================================================
-.include "src/aarch64/ui_defs.inc"
+.include "src/include/ui_defs.inc"
 
 .global gfx_clear, gfx_draw_window_bg, gfx_draw_headerbar, gfx_draw_button
-.global gfx_measure_glyph, gfx_measure_string
-.global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string
+.global gfx_measure_glyph, gfx_measure_string, gfx_measure_glyph_atlas, gfx_measure_string_atlas
+.global draw_rect, blend_pixel, draw_squircle, draw_glyph, draw_string, draw_glyph_atlas, draw_string_atlas
 .global draw_clock_icon, draw_close_icon, font_data
 
 .extern win_w, win_h, fb_ptr, ui_strlen
@@ -65,21 +65,22 @@ gfx_draw_window_bg:
 // gfx_measure_glyph(w0=glyph_id, w1=scale) -> w0=advance_px
 // ------------------------------------------------------------------------------
 gfx_measure_glyph:
+    adrp x2, font_data
+    add  x2, x2, :lo12:font_data
+gfx_measure_glyph_atlas:
     sub  w0, w0, #32
     cmp  w0, #104
     b.hi .gmg_zero
-    mov  w2, #0
+    mov  w3, #0
     cmp  w1, #2
     b.ne 1f
-    mov  w2, #128
+    mov  w3, #128
     b    2f
 1:  cmp  w1, #3
     b.ne 2f
-    mov  w2, #256
-2:  add  w2, w2, w0
-    adrp x3, font_data
-    add  x3, x3, :lo12:font_data
-    ldrb w0, [x3, w2, uxtw]
+    mov  w3, #256
+2:  add  w3, w3, w0
+    ldrb w0, [x2, w3, uxtw]
     ret
 .gmg_zero:
     mov  w0, #0
@@ -89,18 +90,19 @@ gfx_measure_glyph:
 // gfx_measure_string(x0=str, w1=scale) -> w0=pixel_width
 // ------------------------------------------------------------------------------
 gfx_measure_string:
+    adrp x2, font_data
+    add  x2, x2, :lo12:font_data
+gfx_measure_string_atlas:
     cbz  x0, .gms_zero
-    mov  w2, #0
+    mov  w3, #0
     cmp  w1, #2
     b.ne 1f
-    mov  w2, #128
+    mov  w3, #128
     b    2f
 1:  cmp  w1, #3
     b.ne 2f
-    mov  w2, #256
-2:  adrp x3, font_data
-    add  x3, x3, :lo12:font_data
-    add  x3, x3, w2, uxtw
+    mov  w3, #256
+2:  add  x3, x2, w3, uxtw
     mov  w4, #0
 .gms_loop:
     ldrb w5, [x0], #1
@@ -554,6 +556,9 @@ draw_squircle:
 // draw_glyph(w0=x, w1=y, w2=glyph_id, w3=color, w4=scale)
 // ------------------------------------------------------------------------------
 draw_glyph:
+    adrp x5, font_data
+    add  x5, x5, :lo12:font_data
+draw_glyph_atlas:
     stp  x29, x30, [sp, #-80]!
     mov  x29, sp
     stp  x19, x20, [sp, #16]
@@ -570,8 +575,7 @@ draw_glyph:
     b.hi .dg_ret
     uxtw x2, w2
 
-    adrp x23, font_data
-    add  x23, x23, :lo12:font_data
+    mov  x23, x5
 
     cmp  w4, #2
     b.eq .dg_init_s2
@@ -667,11 +671,14 @@ draw_glyph:
 // draw_string(w0=x, w1=y, x2=string_ptr, w3=color, w4=scale)
 // ------------------------------------------------------------------------------
 draw_string:
+    adrp x5, font_data
+    add  x5, x5, :lo12:font_data
+draw_string_atlas:
     stp  x29, x30, [sp, #-64]!
     mov  x29, sp
     stp  x19, x20, [sp, #16]
     stp  x21, x22, [sp, #32]
-    str  x23, [sp, #48]
+    stp  x23, x24, [sp, #48]
 
     cbz  x2, .ds_done
     mov  w19, w0
@@ -679,6 +686,7 @@ draw_string:
     mov  x21, x2
     mov  w22, w3
     mov  w23, w4
+    mov  x24, x5
 
 .ds_loop:
     ldrb w2, [x21]
@@ -687,16 +695,18 @@ draw_string:
     mov  w1, w20
     mov  w3, w22
     mov  w4, w23
-    bl   draw_glyph
+    mov  x5, x24
+    bl   draw_glyph_atlas
 
     ldrb w0, [x21], #1
     mov  w1, w23
-    bl   gfx_measure_glyph
+    mov  x2, x24
+    bl   gfx_measure_glyph_atlas
     add  w19, w19, w0
     b    .ds_loop
 
 .ds_done:
-    ldr  x23, [sp, #48]
+    ldp  x23, x24, [sp, #48]
     ldp  x21, x22, [sp, #32]
     ldp  x19, x20, [sp, #16]
     ldp  x29, x30, [sp], #64

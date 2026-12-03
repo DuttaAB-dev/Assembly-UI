@@ -1,6 +1,7 @@
 # ==============================================================================
-# Assembly-UI - Pure Assembly Linux UI Framework (Wayland + X11)
+# Assembly-UI - Pure Assembly Multi-Arch / Multi-OS UI Framework
 # Supports: x86_64, aarch64 (ARMv8)
+# OS Targets: linux (windows, macos, android, ios placeholders)
 # ==============================================================================
 VERSION ?= 0.2.0-alpha.1
 
@@ -10,7 +11,9 @@ ifeq ($(ARCH),arm64)
   ARCH := aarch64
 endif
 
-PKG_NAME := assembly-ui-v$(VERSION)-linux-$(ARCH)
+OS ?= linux
+
+PKG_NAME := assembly-ui-v$(VERSION)-$(OS)-$(ARCH)
 
 ifeq ($(ARCH),aarch64)
   ifneq ($(HOST_ARCH),aarch64)
@@ -25,11 +28,6 @@ ifeq ($(ARCH),aarch64)
     endif
     STRIP ?= aarch64-linux-gnu-strip
   endif
-  SRC_DIR := src/aarch64
-  DEMO_SRC := examples/aarch64/demo_app.s
-else
-  SRC_DIR := src
-  DEMO_SRC := examples/demo_app.s
 endif
 
 AS ?= as
@@ -37,48 +35,77 @@ LD ?= ld
 AR ?= ar
 STRIP ?= strip
 
-BUILD_DIR := build/$(ARCH)
-FW_SRCS := $(SRC_DIR)/ui_core.s $(SRC_DIR)/ui_gfx.s $(SRC_DIR)/ui_wayland.s $(SRC_DIR)/ui_x11.s
-FW_OBJS := $(patsubst $(SRC_DIR)/%.s,$(BUILD_DIR)/%.o,$(FW_SRCS))
-FW_LIB  := $(BUILD_DIR)/libassembly-ui.a
-DEMO_BIN := demo
+INC_DIR        := src/include
+ARCH_DIR       := src/$(ARCH)
+CORE_SRC_DIR   := $(ARCH_DIR)/core
+GFX_SRC_DIR    := $(ARCH_DIR)/gfx
+WIDGET_SRC_DIR := $(ARCH_DIR)/widgets
+OS_SRC_DIR     := $(ARCH_DIR)/$(OS)
 
-all: lib $(if $(wildcard $(DEMO_SRC)),$(DEMO_BIN))
+BUILD_DIR  := build/$(ARCH)/$(OS)
+CORE_DIR   := $(BUILD_DIR)/core
+GFX_DIR    := $(BUILD_DIR)/gfx
+WIDGET_DIR := $(BUILD_DIR)/widgets
+OS_DIR     := $(BUILD_DIR)/$(OS)
+
+SHARED_INCS := $(INC_DIR)/ui_defs.inc
+WIDGET_INC  := $(INC_DIR)/ui_widgets.inc
+OS_INCS     := $(wildcard $(OS_SRC_DIR)/*.inc)
+
+CORE_SRCS   := $(sort $(wildcard $(CORE_SRC_DIR)/*.s))
+GFX_SRCS    := $(sort $(wildcard $(GFX_SRC_DIR)/*.s))
+WIDGET_SRCS := $(sort $(wildcard $(WIDGET_SRC_DIR)/*.s))
+OS_SRCS     := $(sort $(wildcard $(OS_SRC_DIR)/*.s))
+
+CORE_OBJS   := $(patsubst $(CORE_SRC_DIR)/%.s,$(CORE_DIR)/%.o,$(CORE_SRCS))
+GFX_OBJS    := $(patsubst $(GFX_SRC_DIR)/%.s,$(GFX_DIR)/%.o,$(GFX_SRCS))
+WIDGET_OBJS := $(patsubst $(WIDGET_SRC_DIR)/%.s,$(WIDGET_DIR)/%.o,$(WIDGET_SRCS))
+OS_OBJS     := $(patsubst $(OS_SRC_DIR)/%.s,$(OS_DIR)/%.o,$(OS_SRCS))
+
+FW_OBJS := $(CORE_OBJS) $(GFX_OBJS) $(OS_OBJS) $(WIDGET_OBJS)
+FW_LIB  := $(BUILD_DIR)/libassembly-ui.a
+
+all: lib
 
 lib: $(FW_LIB)
 ifeq ($(ARCH),x86_64)
+ifeq ($(OS),linux)
 	cp $(FW_LIB) libassembly-ui.a
 endif
+endif
 
-$(BUILD_DIR):
-	mkdir -p $(BUILD_DIR)
+$(CORE_DIR) $(GFX_DIR) $(WIDGET_DIR) $(OS_DIR):
+	mkdir -p $@
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.s $(SRC_DIR)/ui_defs.inc | $(BUILD_DIR)
+$(CORE_DIR)/%.o: $(CORE_SRC_DIR)/%.s $(SHARED_INCS) | $(CORE_DIR)
 	$(AS) $< -o $@
 
-$(BUILD_DIR)/ui_gfx.o: $(SRC_DIR)/ui_gfx.s $(SRC_DIR)/ui_defs.inc assets/font.bin | $(BUILD_DIR)
+$(GFX_DIR)/%.o: $(GFX_SRC_DIR)/%.s $(SHARED_INCS) | $(GFX_DIR)
+	$(AS) $< -o $@
+
+$(GFX_DIR)/ui_gfx.o: $(GFX_SRC_DIR)/ui_gfx.s $(SHARED_INCS) assets/font.bin | $(GFX_DIR)
+	$(AS) $< -o $@
+
+$(GFX_DIR)/ui_font_mono.o: $(GFX_SRC_DIR)/ui_font_mono.s $(SHARED_INCS) assets/font_mono.bin | $(GFX_DIR)
+	$(AS) $< -o $@
+
+$(WIDGET_DIR)/%.o: $(WIDGET_SRC_DIR)/%.s $(SHARED_INCS) $(WIDGET_INC) | $(WIDGET_DIR)
+	$(AS) $< -o $@
+
+$(OS_DIR)/%.o: $(OS_SRC_DIR)/%.s $(SHARED_INCS) $(OS_INCS) | $(OS_DIR)
 	$(AS) $< -o $@
 
 $(FW_LIB): $(FW_OBJS)
+	@if [ -z "$(OS_SRCS)" ]; then echo "Error: OS '$(OS)' for ARCH '$(ARCH)' has no implementation yet in $(OS_SRC_DIR)"; exit 1; fi
 	$(AR) rcs $@ $(FW_OBJS)
-
-$(BUILD_DIR)/demo_app.o: $(DEMO_SRC) $(SRC_DIR)/ui_defs.inc | $(BUILD_DIR)
-	$(AS) $< -o $@
-
-$(DEMO_BIN): $(FW_LIB) $(BUILD_DIR)/demo_app.o
-	$(LD) $(BUILD_DIR)/demo_app.o $(FW_LIB) -o $@
-	$(STRIP) -s -R .comment -R .note $@
 
 release: all
 	mkdir -p dist
-	cp $(DEMO_BIN) dist/assembly-ui-demo
-	tar --exclude='*.o' -czvf dist/$(PKG_NAME).tar.gz src assets examples Makefile README.md LICENSE dist/assembly-ui-demo
-	cd dist && sha256sum $(PKG_NAME).tar.gz assembly-ui-demo > SHA256SUMS.txt
-
-dump: $(DEMO_BIN)
-	./$(DEMO_BIN) --dump demo_preview.ppm
+	cp $(FW_LIB) dist/libassembly-ui-$(ARCH).a
+	tar --exclude='*.o' -czvf dist/$(PKG_NAME).tar.gz src assets scripts Makefile README.md LICENSE dist/libassembly-ui-$(ARCH).a
+	cd dist && sha256sum $(PKG_NAME).tar.gz libassembly-ui-$(ARCH).a > SHA256SUMS.txt
 
 clean:
-	rm -rf build src/*.o examples/*.o libassembly-ui.a $(DEMO_BIN) *.ppm dist
+	rm -rf build libassembly-ui.a *.ppm dist
 
-.PHONY: all lib dump release clean
+.PHONY: all lib release clean
